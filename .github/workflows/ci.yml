@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: nexora
+          POSTGRES_DB: nexora_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U nexora" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://nexora:nexora@localhost:5432/nexora_ci
+      DIRECT_URL: postgresql://nexora:nexora@localhost:5432/nexora_ci
+      BETTER_AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only-1234
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_AUTH_URL: http://localhost:3000
+      SITE_URL: http://localhost:3000
+      CRON_SECRET: ci-only-cron-secret-ci-only-cron-secret-12
+      ENABLE_SIMULATED_PAYMENT: "true"
+      RUN_DB_TESTS: "1"
+      # Email and image storage stay off in CI (no keys configured).
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma migrate deploy
+      - run: pnpm prisma generate
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:db
+      - run: pnpm prisma db seed
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e

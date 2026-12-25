@@ -1,0 +1,414 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  SIMULATED_ONLINE
+  COD
+  SSLCOMMERZ
+}
+
+enum FulfillmentStatus {
+  UNFULFILLED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  DELIVERY_FAILED
+  RETURNED
+  CANCELLED
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  isActive    Boolean   @default(true)
+  products    Product[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Product {
+  id               String        @id @default(cuid())
+  name             String
+  slug             String        @unique
+  sku              String        @unique
+  summary          String?
+  description      String        @db.Text
+  priceTk          Int
+  compareAtPriceTk Int?
+  stockQuantity    Int           @default(0)
+  status           ProductStatus @default(DRAFT)
+  isFeatured       Boolean       @default(false)
+
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  cartItems CartItem[]
+  images    ProductImage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId, status])
+  @@index([status, isFeatured])
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String
+  emailVerified Boolean   @default(false)
+  image         String?
+  role          UserRole  @default(CUSTOMER)
+  twoFactorEnabled Boolean? @default(false)
+  twoFactors    TwoFactor[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  cart          Cart?
+  addresses     Address[]
+  orders        Order[]
+  auditLogs     AuditLog[]
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model Cart {
+  id            String      @id @default(cuid())
+  userId        String      @unique
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items         CartItem[]
+  mergeReceipts CartMerge[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@map("cart")
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String
+  productId String
+  quantity  Int
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cartId, productId])
+  @@index([productId])
+  @@map("cart_item")
+}
+
+model CartMerge {
+  id        String   @id @default(cuid())
+  cartId    String
+  mergeKey  String
+  createdAt DateTime @default(now())
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, mergeKey])
+  @@index([createdAt])
+  @@map("cart_merge")
+}
+
+model Address {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipientName String
+  phone         String
+  addressLine1  String
+  addressLine2  String?
+  area          String
+  city          String
+  postalCode    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+  @@map("address")
+}
+
+model DeliveryOption {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  description String
+  feeTk       Int
+  isActive    Boolean  @default(true)
+  orders      Order[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("delivery_option")
+}
+
+model Order {
+  id                   String            @id @default(cuid())
+  orderNumber          String            @unique
+  userId               String
+  user                 User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  deliveryOptionId     String
+  deliveryOption       DeliveryOption    @relation(fields: [deliveryOptionId], references: [id], onDelete: Restrict)
+  recipientName        String
+  phone                String
+  addressLine1         String
+  addressLine2         String?
+  area                 String
+  city                 String
+  postalCode           String?
+  deliveryNameSnapshot String
+  deliveryFeeTk        Int
+  subtotalTk           Int
+  totalTk              Int
+  status               OrderStatus       @default(PENDING_PAYMENT)
+  fulfillmentStatus    FulfillmentStatus @default(UNFULFILLED)
+  requestFingerprint   String
+  expiresAt            DateTime
+  items                OrderItem[]
+  payments             PaymentAttempt[]
+  emails               EmailOutbox[]
+  shipment             Shipment?
+  otp                  OrderOtp?
+  checkoutKey          String
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  @@unique([userId, checkoutKey])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([status, expiresAt])
+  @@map("store_order")
+}
+
+model OrderItem {
+  id                  String @id @default(cuid())
+  orderId             String
+  order               Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  // Intentionally no Product relation: historical order snapshots survive product deletion.
+  productId           String
+  productNameSnapshot String
+  skuSnapshot         String
+  unitPriceTk         Int
+  quantity            Int
+  lineTotalTk         Int
+
+  @@index([orderId])
+  @@map("order_item")
+}
+
+model PaymentAttempt {
+  id             String        @id @default(cuid())
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method         PaymentMethod @default(SIMULATED_ONLINE)
+  status         PaymentStatus @default(PENDING)
+  reference      String        @unique
+  idempotencyKey String        @unique
+  /// Gateway transaction id (SSLCOMMERZ val_id) once the payment was validated.
+  providerRef    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([orderId, createdAt])
+  @@map("payment_attempt")
+}
+
+/// Append-only record of sensitive administrator actions.
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// Snapshot, so the trail stays readable if the account is later deleted.
+  actorEmail String
+  action     String
+  entityType String
+  entityId   String
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([createdAt])
+  @@map("audit_log")
+}
+
+enum EmailKind {
+  ORDER_CONFIRMED
+  ORDER_SHIPPED
+  ORDER_DELIVERED
+  ORDER_CANCELLED
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Transactional outbox: an email is queued in the same transaction as the
+/// order change that caused it, then delivered (and retried) separately.
+/// One row per (order, kind) guarantees a customer gets each message once.
+model EmailOutbox {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind      EmailKind
+  toEmail   String
+  status    EmailStatus @default(PENDING)
+  attempts  Int         @default(0)
+  lastError String?
+  sentAt    DateTime?
+  createdAt DateTime    @default(now())
+  /// Last attempt time; drives retry back-off.
+  updatedAt DateTime    @updatedAt
+
+  @@unique([orderId, kind])
+  @@index([status, createdAt])
+  @@map("email_outbox")
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Object path inside the storage bucket.
+  path      String
+  alt       String
+  /// 0 is the primary image.
+  position  Int
+  createdAt DateTime @default(now())
+
+  @@index([productId, position])
+  @@map("product_image")
+}
+
+/// Authenticator-app (TOTP) secret and backup codes, managed by Better Auth.
+model TwoFactor {
+  id                      String    @id
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean?  @default(true)
+  failedVerificationCount Int?      @default(0)
+  lockedUntil             DateTime?
+
+  @@index([secret])
+  @@index([userId])
+  @@map("two_factor")
+}
+
+/// A parcel booked with a courier for an order (one per order).
+model Shipment {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Courier integration used, e.g. "mock".
+  provider      String
+  /// BOOKING while the courier is being called, then BOOKED.
+  status        String   @default("BOOKING")
+  consignmentId String?
+  trackingCode  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("shipment")
+}
+
+/// One-time-code confirmation of a cash-on-delivery order. The code itself is
+/// never stored: it is derived from a server secret, the order and `sends`.
+model OrderOtp {
+  id         String    @id @default(cuid())
+  orderId    String    @unique
+  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// How many codes were sent; each resend produces a new code.
+  sends      Int       @default(1)
+  /// Wrong guesses for the current code.
+  attempts   Int       @default(0)
+  lastSentAt DateTime  @default(now())
+  verifiedAt DateTime?
+
+  @@map("order_otp")
+}
